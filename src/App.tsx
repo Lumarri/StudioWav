@@ -2097,6 +2097,7 @@ function App() {
         </div>
         <button
           className="export-button"
+          aria-label="Exportar WAV"
           onClick={() => void exportAudio()}
           disabled={rendering}
         >

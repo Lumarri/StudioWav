@@ -212,6 +212,8 @@ public class MainActivity extends Activity {
                 name = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
                 if (name.length() > 160) name = name.substring(name.length() - 160);
                 mime = type != null && type.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+") ? type : "application/octet-stream";
+                // DocumentsUI appends .json for application/json. Preserve our project extension.
+                if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".studiowav")) mime = "application/x-studiowav";
                 length = 0; return id;
             } catch (Exception e) { cancelCurrent(); return ""; }
         }
