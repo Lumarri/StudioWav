@@ -24,6 +24,8 @@ import {
 import type { Project, Track, Mode, AutomationTarget } from "./model.ts";
 import { SampleEditor } from "./SampleEditor.tsx";
 import { ChannelEffectsPanel } from "./ChannelEffectsPanel.tsx";
+import { PortableControls } from "./PortableInstruments.tsx";
+import { android } from "./platform.ts";
 import { insertPlugin, isPluginInstrument } from "./plugins.ts";
 
 type Props = {
@@ -260,8 +262,7 @@ export function AudioPanel({
               </div>
               {!engine.native ? (
                 <p className="audio-hint">
-                  Abre StudioWav para Windows para seleccionar ASIO/WASAPI,
-                  grabar entradas, conectar MIDI y cargar VST3.
+                  {android ? "Android · audio integrado. La frecuencia y latencia dependen del dispositivo y Android System WebView. Los instrumentos incluidos, muestras, EQ y compresor funcionan sin conexión. La grabación de entrada y MIDI USB están disponibles en Windows." : "Abre StudioWav para Windows para seleccionar ASIO/WASAPI, grabar entradas, conectar MIDI y cargar VST3."}
                 </p>
               ) : (
                 <>
@@ -687,9 +688,10 @@ export function AudioPanel({
                 </span>
               </div>
               {!engine.native && (
-                <p className="audio-hint">
-                  Los VST3 se cargan en la aplicación de Windows.
-                </p>
+                <>
+                  <PortableControls project={project} track={track} onChange={onChange} />
+                  <p className="audio-hint">Los cinco instrumentos StudioWav están integrados. Los plugins VST3 externos requieren Windows.</p>
+                </>
               )}
               {(track.plugins ?? []).map((slot, index) => (
                 <div className="plugin-slot" key={slot.id}>

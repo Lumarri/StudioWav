@@ -10,8 +10,11 @@ import type { Mode, Project, Track } from "../model.ts";
 import { encodeWav } from "./wav.ts";
 import { defaultChannelEffects } from "../channel-effects.ts";
 import compressorWorkletUrl from "./compressor-worklet.js?url&no-inline";
+import instrumentWorkletUrl from "./instrument-worklet.js?url&no-inline";
+import { portableId, trackPortableState } from "./portable-bank.ts";
+import { android } from "../platform.ts";
 
-type Source = AudioScheduledSourceNode;
+type Source = { stop(when?: number): void; onended: ((event: Event) => unknown) | null };
 type Bus = {
   effectsIn: GainNode;
   low: BiquadFilterNode;
@@ -54,6 +57,17 @@ function noiseBuffer(context: BaseAudioContext): AudioBuffer {
 }
 
 const workletModules = new WeakMap<BaseAudioContext, Promise<void>>();
+const instrumentModules = new WeakMap<BaseAudioContext, Promise<void>>();
+function loadInstruments(context: BaseAudioContext, project: Project) {
+  if (!project.tracks.some((t) => t.plugins?.some((p) => portableId(p)))) return Promise.resolve();
+  let module = instrumentModules.get(context);
+  if (!module) {
+    module = context.audioWorklet.addModule(instrumentWorkletUrl);
+    module.catch(() => instrumentModules.delete(context));
+    instrumentModules.set(context, module);
+  }
+  return module;
+}
 async function makeGraph(
   context: BaseAudioContext,
   project: Project,
@@ -65,6 +79,7 @@ async function makeGraph(
     workletModules.set(context, module);
   }
   await module;
+  await loadInstruments(context, project);
   const plan = mixerPlan(project, context.sampleRate);
   const extra: AudioNode[] = [];
   const routes = new Map<string, GainNode>();
@@ -278,10 +293,26 @@ function voice(
   sample?: AudioBuffer,
   register?: (source: Source) => void,
 ) {
+  const portable = trackPortableState(track);
+  if (portable) {
+    if (portable.bypassed) return;
+    const node = new AudioWorkletNode(context, "studiowav-instrument", {
+      numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+      processorOptions: { ...portable, pitch, velocity, start, duration },
+    });
+    node.connect(destination);
+    const source: Source = { stop: () => { node.port.postMessage("stop"); }, onended: null };
+    register?.(source);
+    node.port.onmessage = () => {
+      source.onended?.call(node, new Event("ended"));
+      node.disconnect(); node.port.close();
+    };
+    return;
+  }
   const amplitude = context.createGain();
   amplitude.connect(destination);
   const level = clamp(velocity, 0.01, 1);
-  const source = (node: Source, end: number) => {
+  const source = (node: AudioScheduledSourceNode, end: number) => {
     register?.(node);
     node.start(start);
     node.stop(end);
@@ -434,15 +465,18 @@ export class AudioEngine {
         this.buffers.delete(key);
         this.sampleData.delete(key);
       }
-    if (project.tracks.some((t) => t.plugins?.some((p) => !p.bypassed)))
+    if (project.tracks.some((t) => t.plugins?.some((p) => !p.bypassed && !portableId(p))))
       throw new Error(
-        "Este proyecto usa VST3. Ábrelo en StudioWav para Windows.",
+        "Este proyecto usa un VST3 externo. Ábrelo en Windows o desactiva ese plugin para usarlo aquí.",
       );
+    if (android && !window.StudioWavAndroid!.requestAudioFocus())
+      throw new Error("Otra aplicación está usando el audio. Vuelve a intentar reproducir.");
     if (!this.context) {
       this.context = new AudioContext({ latencyHint: "interactive" });
       this.noise = noiseBuffer(this.context);
     }
     if (this.context.state !== "running") await this.context.resume();
+    await loadInstruments(this.context, project);
     await Promise.all(
       project.samples.map(async (sample) => {
         if (this.sampleData.get(sample.id) === sample.data) return;
@@ -670,6 +704,8 @@ export class AudioEngine {
           ).length
         : project.bars * 16;
     const seconds = (length * 60) / project.bpm / 4 + 1.5;
+    if (android && seconds > 180)
+      throw new Error("En Android exporta hasta 3 minutos por archivo. Reduce los compases o exporta el patrón para limitar la memoria utilizada.");
     const compensation = mixerPlan(project, 44100).masterLatency;
     const context = new OfflineAudioContext(
       2,

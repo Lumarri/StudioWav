@@ -1,0 +1,46 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'dev.studiowav.android'
+    compileSdk = 36
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        applicationId = 'dev.studiowav.android'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 900
+        versionName = '0.9.0'
+        testInstrumentationRunner = 'android.test.InstrumentationTestRunner'
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    buildTypes {
+        debug { applicationIdSuffix = '.debug'; versionNameSuffix = '-debug' }
+        release {
+            minifyEnabled = false
+            def store = System.getenv('STUDIOWAV_ANDROID_KEYSTORE')
+            if (store) {
+                signingConfigs.create('distribution') {
+                    storeFile = file(store)
+                    storePassword = System.getenv('STUDIOWAV_ANDROID_STORE_PASSWORD')
+                    keyAlias = System.getenv('STUDIOWAV_ANDROID_KEY_ALIAS') ?: 'studiowav'
+                    keyPassword = System.getenv('STUDIOWAV_ANDROID_KEY_PASSWORD')
+                }
+                signingConfig = signingConfigs.getByName('distribution')
+            }
+        }
+    }
+    sourceSets.main.assets.srcDirs = ['build/generated/studiowav-assets']
+}
+
+dependencies { implementation 'androidx.webkit:webkit:1.14.0' }
+
+tasks.register('syncStudioWav', Sync) {
+    from('../../dist') { into 'web' }
+    from('../../examples') { into 'examples' }
+    from('../../LICENSE') { into 'licenses' }
+    from('../../THIRD_PARTY_NOTICES.md') { into 'licenses' }
+    from('../../licenses/Apache-2.0.txt') { into 'licenses' }
+    into(layout.buildDirectory.dir('generated/studiowav-assets'))
+    doFirst { if (!file('../../dist/index.html').exists()) throw new GradleException('Run npm run build before building Android.') }
+}
+tasks.named('preBuild').configure { dependsOn 'syncStudioWav' }

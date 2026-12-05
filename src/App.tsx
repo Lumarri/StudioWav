@@ -62,6 +62,9 @@ import type { MidiSong, MidiImportOptions } from "./midi.ts";
 import { addPluginTrack } from "./plugins.ts";
 import type { FoundPlugin } from "./audio/desktop-engine.ts";
 import { dataUrlBytes } from "./audio/data.ts";
+import { android, compactScreen, readAutosave, writeAutosave, saveBlob } from "./platform.ts";
+import { PortableInstruments } from "./PortableInstruments.tsx";
+import { setPortablePreset } from "./audio/portable-bank.ts";
 import {
   clamp,
   createProject,
@@ -94,7 +97,7 @@ const decibels = (gain: number) =>
 
 function loadInitial(): Project {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = readAutosave(STORAGE_KEY);
     if (saved) return validateProject(JSON.parse(saved));
   } catch {
     /* A corrupt autosave never prevents startup. */
@@ -102,16 +105,7 @@ function loadInitial(): Project {
   return createProject();
 }
 
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
+const download = saveBlob;
 
 function ClipArt({
   channel,
@@ -179,7 +173,7 @@ function App() {
     "piano",
     "rack",
   ]);
-  const [browserVisible, setBrowserVisible] = useState(true);
+  const [browserVisible, setBrowserVisible] = useState(() => !compactScreen());
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [ghostNotes, setGhostNotes] = useState(true);
@@ -283,6 +277,28 @@ function App() {
     if (messageTimer.current) clearTimeout(messageTimer.current);
     messageTimer.current = setTimeout(() => setMessage(""), 5000);
   }
+
+  useEffect(() => {
+    if (!android) return;
+    const background = () => {
+      engine.stop();
+      setPlaying(false); resumeStep.current = 0;
+      void engine.context?.suspend();
+      try { writeAutosave(STORAGE_KEY, JSON.stringify(projectRef.current)); } catch { /* Explicit save remains available. */ }
+    };
+    window.addEventListener("studiowav:android-pause", background);
+    return () => window.removeEventListener("studiowav:android-pause", background);
+  }, []);
+  useEffect(() => {
+    window.studioWavBack = () => {
+      if (pendingMidi) { setPendingMidi(null); return true; }
+      if (modal) { setModal(null); return true; }
+      if (compactScreen() && inspectorVisible) { setInspectorVisible(false); return true; }
+      if (compactScreen() && browserVisible) { setBrowserVisible(false); return true; }
+      return false;
+    };
+    return () => { delete window.studioWavBack; };
+  }, [modal, pendingMidi, inspectorVisible, browserVisible]);
 
   function commit(change: (project: Project) => Project, remember = true) {
     const previous = projectRef.current;
@@ -434,7 +450,7 @@ function App() {
   async function saveProject() {
     try {
       const snapshot = await engine.capture(projectRef.current);
-      download(
+      await download(
         new Blob([JSON.stringify(snapshot)], {
           type: "application/json",
         }),
@@ -529,10 +545,10 @@ function App() {
     return result.warnings;
   }
 
-  function exportMidi(scope: Mode) {
+  async function exportMidi(scope: Mode) {
     try {
       const result = writeMidi(projectRef.current, scope, patternRef.current);
-      download(
+      await download(
         new Blob([new Uint8Array(result.bytes)], { type: "audio/midi" }),
         `${projectRef.current.name || "StudioWav"}${scope === "pattern" ? ` - ${pattern.name}` : ""}.mid`,
       );
@@ -647,9 +663,11 @@ function App() {
     const captured = await engine.capture(snapshot);
     let next = structuredClone(captured);
     const added = addPluginTrack(next, plugin);
+    if (!engine.native) setPortablePreset(added.plugins![0], program);
     try {
-      await engine.update(next, modeRef.current, patternRef.current);
-      if (program > 0 && plugin.presetNames && plugin.presetNames.length > 1) {
+      if (engine.native) await engine.update(next, modeRef.current, patternRef.current);
+      else await engine.prepare(next);
+      if (engine.native && program > 0 && plugin.presetNames && plugin.presetNames.length > 1) {
         const args = { trackId: added.id, pluginId: added.plugins![0].id };
         const parameters = await engine.request<
           { name: string; index: number }[]
@@ -980,7 +998,7 @@ function App() {
     try {
       const snapshot = structuredClone(projectRef.current);
       const wav = await engine.export(snapshot, mode, pattern.id);
-      download(
+      await download(
         wav,
         `${snapshot.name || "StudioWav"}${mode === "pattern" ? ` - ${pattern.name}` : ""}.wav`,
       );
@@ -1084,7 +1102,7 @@ function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+        writeAutosave(STORAGE_KEY, JSON.stringify(project));
         setSaved(true);
       } catch {
         setSaved(false);
@@ -1106,7 +1124,7 @@ function App() {
         .then((saved) => {
           if (snapshot !== projectRef.current) return;
           try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+            writeAutosave(STORAGE_KEY, JSON.stringify(saved));
             setSaved(true);
           } catch {
             setSaved(false);
@@ -1138,7 +1156,7 @@ function App() {
     }
     function flush() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(projectRef.current));
+        writeAutosave(STORAGE_KEY, JSON.stringify(projectRef.current));
       } catch {
         /* Explicit file save remains available. */
       }
@@ -1644,7 +1662,7 @@ function App() {
   ];
   return (
     <div
-      className="studio fl-workspace"
+      className={`studio fl-workspace ${android ? "android-app" : ""}`}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
@@ -1927,7 +1945,7 @@ function App() {
         </div>
         <div className="header-right">
           <span className="version-tag">
-            DESKTOP <b>0.4</b>
+            {android ? "ANDROID" : "DESKTOP"} <b>0.9</b>
           </span>
           <button
             className="audio-settings-button"
@@ -3749,6 +3767,7 @@ function App() {
                     notify={notify}
                   />
                 )}
+                {!engine.native && <PortableInstruments onAdd={addVstInstrument} />}
                 <p>
                   Instrumentos sintetizados en tu equipo, listos para tocar.
                 </p>

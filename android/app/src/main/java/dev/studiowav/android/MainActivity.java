@@ -1,0 +1,251 @@
+package dev.studiowav.android;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.AtomicFile;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.webkit.WebViewAssetLoader;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+/** Offline Android shell. Only packaged assets can reach the small file bridge. */
+public class MainActivity extends Activity {
+    static final String ORIGIN = "https://appassets.androidplatform.net";
+    static final int OPEN_FILE = 31, SAVE_FILE = 32;
+    static final long MAX_FILE = 250_000_000;
+    private WebView webView;
+    private ValueCallback<Uri[]> fileCallback;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final FileBridge bridge = new FileBridge();
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private boolean foreground;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(38, 53, 62));
+        getWindow().setNavigationBarColor(Color.rgb(38, 53, 62));
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(change -> {
+                if (change < 0) dispatch("studiowav:android-pause", "null");
+            }).build();
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.rgb(38, 53, 62));
+        // Insets are applied by the native view rather than obscuring touch controls.
+        webView.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                var bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true); // SAF URIs chosen explicitly by the user.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setSupportZoom(false);
+        webView.addJavascriptInterface(bridge, "StudioWavAndroid");
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+        WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse response = assets.shouldInterceptRequest(request.getUrl());
+                if (response != null) return response;
+                // No network fallback, including for unknown appassets paths.
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found", java.util.Collections.emptyMap(),
+                    new ByteArrayInputStream(new byte[0]));
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.getUrl().toString().equals(ORIGIN + "/assets/web/index.html");
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try { startActivityForResult(pick, OPEN_FILE); }
+                catch (Exception e) { fileCallback.onReceiveValue(null); fileCallback = null; }
+                return true;
+            }
+        });
+        setContentView(webView);
+        webView.loadUrl(ORIGIN + "/assets/web/index.html");
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+    }
+
+    private void dispatch(String name, String detail) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) webView.evaluateJavascript("window.dispatchEvent(new CustomEvent("
+                + JSONObject.quote(name) + ",{detail:" + detail + "}))", null);
+        });
+    }
+
+    @Override protected void onResume() {
+        super.onResume(); foreground = true;
+        if (webView != null) webView.onResume();
+    }
+    @Override protected void onPause() {
+        foreground = false;
+        if (webView != null) webView.evaluateJavascript(
+            "window.dispatchEvent(new Event('studiowav:android-pause'))", ignored -> {
+                if (!foreground && !isDestroyed()) webView.onPause();
+            });
+        audio.abandonAudioFocusRequest(focus);
+        super.onPause();
+    }
+    @Override protected void onDestroy() {
+        if (fileCallback != null) fileCallback.onReceiveValue(null);
+        bridge.cancelCurrent();
+        io.shutdown();
+        if (webView != null) { webView.removeJavascriptInterface("StudioWavAndroid"); webView.destroy(); }
+        super.onDestroy();
+    }
+    @Override public void onBackPressed() {
+        handleBack();
+    }
+    private void handleBack() {
+        // JS closes a dialog or drawer first; only explicit back with none open exits.
+        webView.evaluateJavascript("window.studioWavBack ? window.studioWavBack() : false", handled -> {
+            if (!"true".equals(handled)) finish();
+        });
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == OPEN_FILE && fileCallback != null) {
+            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            fileCallback = null;
+        }
+        if (request == SAVE_FILE) {
+            final String token = bridge.token();
+            final File source = bridge.readyFile();
+            if (token == null || source == null) return;
+            if (result != RESULT_OK || data == null || data.getData() == null) {
+                bridge.complete(token, "Guardado cancelado."); return;
+            }
+            Uri destination = data.getData();
+            io.execute(() -> {
+                String error = "";
+                try (FileInputStream in = new FileInputStream(source);
+                     OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
+                    if (out == null) throw new java.io.IOException("No se pudo abrir el destino.");
+                    byte[] buffer = new byte[65536];
+                    for (int count; (count = in.read(buffer)) != -1;) out.write(buffer, 0, count);
+                    out.flush();
+                } catch (Exception e) { error = "No se pudo guardar el archivo: " + e.getMessage(); }
+                bridge.complete(token, error);
+            });
+        }
+    }
+
+    public final class FileBridge {
+        private String id, name, mime;
+        private File file;
+        private FileOutputStream stream;
+        private long length;
+        private boolean choosing;
+        @JavascriptInterface public String platform() { return "android"; }
+        @JavascriptInterface public boolean requestAudioFocus() {
+            return audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+        @JavascriptInterface public synchronized String readAutosave() {
+            try {
+                AtomicFile saved = new AtomicFile(new File(getFilesDir(), "project.studiowav"));
+                if (saved.getBaseFile().length() > MAX_FILE) return null;
+                return new String(saved.readFully(), StandardCharsets.UTF_8);
+            } catch (Exception e) { return null; }
+        }
+        @JavascriptInterface public synchronized boolean writeAutosave(String json) {
+            if (json == null || json.length() > MAX_FILE) return false;
+            AtomicFile saved = new AtomicFile(new File(getFilesDir(), "project.studiowav"));
+            FileOutputStream output = null;
+            try {
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                if (bytes.length > MAX_FILE) return false;
+                output = saved.startWrite(); output.write(bytes); saved.finishWrite(output); return true;
+            } catch (Exception e) { if (output != null) saved.failWrite(output); return false; }
+        }
+        @JavascriptInterface public synchronized String beginExport(String filename, String type) {
+            if (id != null) return "";
+            try {
+                file = File.createTempFile("studiowav-export-", ".tmp", getCacheDir());
+                stream = new FileOutputStream(file);
+                id = UUID.randomUUID().toString();
+                name = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+                if (name.length() > 160) name = name.substring(name.length() - 160);
+                mime = type != null && type.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+") ? type : "application/octet-stream";
+                length = 0; return id;
+            } catch (Exception e) { cancelCurrent(); return ""; }
+        }
+        @JavascriptInterface public synchronized boolean appendExport(String token, String chunk) {
+            if (!matches(token) || stream == null || chunk.length() > 131072) return false;
+            try {
+                byte[] bytes = Base64.decode(chunk, Base64.NO_WRAP);
+                if (length + bytes.length > MAX_FILE) return false;
+                stream.write(bytes); length += bytes.length; return true;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public synchronized boolean finishExport(String token) {
+            if (!matches(token) || stream == null || choosing) return false;
+            try { stream.close(); stream = null; choosing = true; }
+            catch (Exception e) { cancelCurrent(); return false; }
+            Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+            runOnUiThread(() -> {
+                try { startActivityForResult(save, SAVE_FILE); }
+                catch (Exception e) { complete(token, "No hay un selector de archivos disponible."); }
+            });
+            return true;
+        }
+        @JavascriptInterface public synchronized void cancelExport(String token) { if (matches(token)) cancelCurrent(); }
+        synchronized String token() { return id; }
+        synchronized File readyFile() { return choosing ? file : null; }
+        private boolean matches(String token) { return id != null && id.equals(token); }
+        synchronized void cancelCurrent() {
+            try { if (stream != null) stream.close(); } catch (Exception ignored) { }
+            if (file != null) file.delete();
+            file = null; stream = null; id = null; choosing = false;
+        }
+        synchronized void complete(String token, String error) {
+            if (!matches(token)) return;
+            cancelCurrent();
+            dispatch("studiowav:android-export", "{\"token\":" + JSONObject.quote(token)
+                + ",\"error\":" + JSONObject.quote(error) + "}");
+        }
+    }
+}

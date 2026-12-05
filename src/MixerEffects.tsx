@@ -56,6 +56,7 @@ export function MixerEffects({
                     onPlugins();
                     return;
                   }
+                  if (!engine.native) { onPlugins(); return; }
                   try {
                     await engine.request("editor", {
                       trackId: track.id,

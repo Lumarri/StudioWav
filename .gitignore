@@ -29,3 +29,13 @@ native/bin/
 *.mp3
 *.flp
 *.reg
+
+# Android generated files and private signing material.
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+*.apk
+*.aab
+*.jks
+*.keystore

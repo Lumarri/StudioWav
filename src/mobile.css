@@ -1,0 +1,85 @@
+/* One full-screen editor on touch screens; desktop windows keep their layout. */
+@media (max-width: 1000px), (pointer: coarse) {
+  .studio.fl-workspace {
+    min-width: 0; min-height: 0; width: 100%; height: 100dvh;
+    grid-template: 38px 48px 54px 48px minmax(0, 1fr) 22px / minmax(0, 1fr);
+    font-size: 12px;
+  }
+  .fl-workspace .menu-row { grid-row: 1; min-width: 0; }
+  .menu-app-name, .menu-project-name { display: none; }
+  .studio-menu { width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .menu-trigger { font-size: 10px; padding: 0 12px; min-height: 38px; }
+  .menu-popup { position: fixed; top: 38px; left: 8px; max-height: calc(100dvh - 52px); overflow-y: auto; }
+  .menu-popup button { min-height: 42px; }
+  .fl-workspace .app-header { grid-column: 1; grid-row: 2; padding: 3px 8px; gap: 8px; }
+  .fl-workspace .file-actions button, .fl-workspace .audio-settings-button { width: 38px; height: 40px; }
+  .fl-workspace .file-actions i, .fl-workspace .header-right > .icon-button { display: none; }
+  .fl-workspace .project-heading { min-width: 60px; }
+  .fl-workspace .project-heading input { font-size: 12px; }
+  .fl-workspace .transport { grid-column: 1; grid-row: 3; padding: 4px 8px; gap: 8px; overflow-x: auto; }
+  .fl-workspace .transport-left { flex-shrink: 0; }
+  .fl-workspace .mode-switch button { font-size: 8px; min-height: 38px; padding: 4px 7px; }
+  .fl-workspace .play-button, .fl-workspace .stop-button { height: 42px; width: 40px; }
+  .fl-workspace .tempo-box { flex-shrink: 0; width: 61px; }
+  .fl-workspace .transport-options, .fl-workspace .time-box { display: none; }
+  .fl-workspace .export-button { margin-left: auto; min-height: 40px; flex-shrink: 0; padding: 8px; }
+  .fl-workspace .export-button > span { display: none; }
+  .fl-workspace .master-compact { display: flex; min-width: 35px; width: 45px; flex-shrink: 0; }
+  .master-compact > svg, .master-compact > span { display: none; }
+  .mini-master { width: 40px; }
+  .fl-workspace .workspace-tools { grid-column: 1; grid-row: 4; min-width: 0; padding: 3px 4px; gap: 3px; overflow-x: auto; }
+  .window-shortcuts { gap: 3px; flex: 1; }
+  .window-shortcuts button { height: 42px; min-width: 48px; flex: 1; padding: 4px 6px; flex-direction: column; gap: 3px; font-size: 9px; }
+  .window-shortcuts kbd, .hint-bar, .layout-reset { display: none; }
+  .tool-toggle { height: 42px; min-width: 38px; }
+  .fl-workspace .studio-body { grid-column: 1; grid-row: 5; position: relative; min-width: 0; }
+  .fl-workspace .workspace { flex: 1; min-width: 0; height: 100%; }
+  .fl-workspace .daw-window { inset: 0 !important; width: auto !important; height: auto !important; }
+  .fl-workspace .daw-window:not(.focused), .window-resize, .window-buttons { display: none; }
+  .window-titlebar { height: 28px; min-height: 28px; }
+  .fl-workspace .browser, .fl-workspace .inspector { position: absolute; top: 0; bottom: 0; z-index: 20; width: min(300px, 88vw); box-shadow: 0 0 20px #111b; overflow-y: auto; }
+  .fl-workspace .browser { left: 0; }
+  .fl-workspace .inspector { right: 0; }
+  .fl-workspace .browser button, .fl-workspace .inspector button { min-height: 36px; }
+  .fl-workspace .status-bar { grid-column: 1; grid-row: 6; font-size: 9px; padding: 0 8px; }
+  .status-center, .status-bar > span:last-child { display: none; }
+  .fl-workspace .section-heading, .fl-workspace .pattern-toolbar { min-height: 42px; height: auto; flex-shrink: 0; overflow-x: auto; white-space: nowrap; }
+  .fl-workspace .pattern-toolbar { gap: 8px; padding: 5px 8px; }
+  .fl-workspace .pattern-toolbar button { min-height: 32px; min-width: 30px; }
+  .fl-workspace select { min-height: 32px; font-size: 12px; }
+  .fl-workspace .rack-scroll { overflow: auto; padding: 6px; }
+  .fl-workspace .rack, .fl-workspace .rack-beats { min-width: 1140px; }
+  .fl-workspace .rack-row { height: 44px; }
+  .fl-workspace .rack-track { position: sticky; left: 0; z-index: 3; width: 190px; background: #3c4a53; }
+  .fl-workspace .rack-preview { width: 36px; height: 40px; }
+  .fl-workspace .rack-name { font-size: 11px; }
+  .fl-workspace .rack-mute { width: 16px; height: 16px; }
+  .fl-workspace .step-button { height: 36px; min-width: 24px; touch-action: manipulation; }
+  .fl-workspace .piano-panel { min-height: 0; }
+  .fl-workspace .piano-scroller { overscroll-behavior: contain; }
+  .fl-workspace .mixer { overflow-x: auto; }
+  .fl-workspace .mixer-strip { min-width: 72px; }
+  .fl-workspace .mixer-effects { min-width: 200px; }
+  .modal-backdrop { padding: 8px; }
+  .modal, .audio-panel, .note-tool-panel, .midi-import-panel { width: min(720px, 100%); min-width: 0; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 18px; }
+  .audio-panel { padding: 0; }
+  .audio-panel > header { padding: 15px; }
+  .audio-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .audio-tabs button { min-height: 44px; flex-shrink: 0; }
+  .audio-form-grid, .instrument-options, .plugin-parameters, .automation-points { grid-template-columns: 1fr; }
+  .audio-panel button, .modal button { min-height: 36px; }
+  .fl-workspace .toast { max-width: calc(100vw - 24px); bottom: 28px; font-size: 12px; }
+  input[type="range"] { min-height: 22px; background: linear-gradient(transparent 9px, #53616b 9px, #53616b 13px, transparent 13px); }
+  input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; }
+}
+@media (max-width: 1000px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) {
+  .studio.fl-workspace { grid-template: 32px 50px 42px minmax(0, 1fr) 18px / 230px minmax(0, 1fr); }
+  .fl-workspace .app-header { grid-column: 1; grid-row: 2; }
+  .fl-workspace .project-heading, .fl-workspace .header-right { display: none; }
+  .fl-workspace .transport { grid-column: 2; grid-row: 2; }
+  .fl-workspace .workspace-tools { grid-column: 1 / -1; grid-row: 3; }
+  .window-shortcuts button { height: 36px; flex-direction: row; }
+  .fl-workspace .studio-body { grid-column: 1 / -1; grid-row: 4; }
+  .fl-workspace .status-bar { grid-column: 1 / -1; grid-row: 5; }
+  .menu-popup { top: 32px; }
+}

@@ -1,4 +1,6 @@
-# StudioWav 0.8
+# StudioWav 0.9
+
+**Ahora también para Android:** APK sin conexión, interfaz táctil, proyectos compatibles y versiones AudioWorklet de Piano, Kick, Triple, FM y Pluck con los 40 presets originales. Incluye secuenciador, piano roll, mezclador, EQ, compresor, muestras y archivos MIDI. [Descarga Android](https://github.com/Lumarri/StudioWav/releases/tag/v0.9.0) · [Instalación, compilación y funciones disponibles](docs/ANDROID.md). Los VST3 externos, ASIO y grabación de entrada/MIDI en vivo siguen disponibles en Windows.
 
 DAW de escritorio para Windows con cinco instrumentos VST3 propios, biblioteca de plugins instalados, patrones con varios instrumentos, Playlist independiente y herramientas de edición musical. Conserva el motor C++ propio, ASIO/WASAPI, grabación, entrada MIDI y efectos VST3. REA se utilizó para investigar formatos y controles de FL Studio; la síntesis y el procesamiento son implementaciones propias.
 
