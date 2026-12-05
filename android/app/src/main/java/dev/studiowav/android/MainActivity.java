@@ -136,6 +136,9 @@ public class MainActivity extends Activity {
         if (webView != null) { webView.removeJavascriptInterface("StudioWavAndroid"); webView.destroy(); }
         super.onDestroy();
     }
+    // Android 13+ uses the registered OnBackInvokedCallback above. This override
+    // serves only Android 8-12; Lint does not recognize the SDK-guarded callback.
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() {
         handleBack();
     }
