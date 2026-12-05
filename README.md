@@ -12,7 +12,7 @@ También puedes **importar y exportar archivos MIDI**: selección de partes, not
 
 ## Abrir
 
-Descarga el portable para Windows x64 desde [GitHub Releases](https://github.com/Lumarri/StudioWav/releases). Incluye el motor y los cinco instrumentos VST3 propios; no requiere instalar Node.js, Python ni herramientas de compilación. El ejecutable no está firmado. Si compilas el proyecto, **Abrir StudioWav.cmd** inicia la distribución local de la versión 0.8.0.
+Descarga el portable para Windows x64 desde [GitHub Releases](https://github.com/Lumarri/StudioWav/releases). Incluye el motor y los cinco instrumentos VST3 propios; no requiere instalar Node.js, Python ni herramientas de compilación. El ejecutable no está firmado. Si compilas el proyecto, **Abrir StudioWav.cmd** inicia la distribución local 0.9.0, con la versión 0.8.0 como alternativa cuando aquella no está compilada.
 
 Pulsa **F8** y elige **Piano, Kick, Triple, FM o Pluck**, selecciona uno de sus ocho presets y añádelo al rack. Usa el botón de escucha del canal para probarlo. En **F10 → Efectos VST3 → Abrir** está el editor nativo; el panel también permite seleccionar presets, ajustar parámetros o cargar efectos instalados. F8 permite buscar otros instrumentos VST3 sin mover sus archivos. El ZIP independiente de instrumentos de Releases permite llevar los cinco VST3 a otros hosts compatibles.
 
