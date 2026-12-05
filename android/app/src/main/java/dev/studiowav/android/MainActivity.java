@@ -57,14 +57,26 @@ public class MainActivity extends Activity {
             }).build();
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(38, 53, 62));
-        // Insets are applied by the native view rather than obscuring touch controls.
-        webView.setOnApplyWindowInsetsListener((view, insets) -> {
+        // WebView does not reliably inset its HTML viewport when given padding.
+        // Resize it inside a native container so system bars/keyboard cannot cover controls.
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+        content.setBackgroundColor(Color.rgb(38, 53, 62));
+        content.addView(webView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 var bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
-                    | android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            } else view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                left = bars.left; top = bars.top; right = bars.right; bottom = bars.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
+            }
+            var layout = (android.widget.FrameLayout.LayoutParams) webView.getLayoutParams();
+            if (layout.leftMargin != left || layout.topMargin != top || layout.rightMargin != right || layout.bottomMargin != bottom) {
+                layout.setMargins(left, top, right, bottom);
+                webView.setLayoutParams(layout);
+            }
             return insets;
         });
         WebSettings settings = webView.getSettings();
@@ -102,7 +114,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(webView);
+        setContentView(content);
         webView.loadUrl(ORIGIN + "/assets/web/index.html");
         if (android.os.Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
