@@ -10,6 +10,11 @@
 #include <vector>
 
 namespace sw {
+#if JUCE_ANDROID
+inline constexpr bool mobileBuild = true;
+#else
+inline constexpr bool mobileBuild = false;
+#endif
 using juce::String;
 using juce::var;
 var object(std::initializer_list<std::pair<juce::Identifier, var>> values);
@@ -51,7 +56,7 @@ struct Voice {
 struct Plugin {
   String id;
   bool bypassed = false, instrument = false;
-  std::unique_ptr<juce::AudioPluginInstance> instance;
+  std::unique_ptr<juce::AudioProcessor> instance;
 };
 struct Track {
   ChannelEffectProcessor effects;
@@ -91,7 +96,7 @@ public:
 };
 class EditorWindow final : public juce::DocumentWindow {
 public:
-  EditorWindow(juce::AudioPluginInstance &p)
+  EditorWindow(juce::AudioProcessor &p)
       : DocumentWindow(p.getName(), juce::Colour(0xff181b22),
                        DocumentWindow::closeButton) {
     setUsingNativeTitleBar(true);
@@ -119,7 +124,7 @@ public:
   int selfTest(const juce::File &directory);
 
 private:
-  static constexpr int maxBlock = 16384;
+  static constexpr int maxBlock = mobileBuild ? 8192 : 16384;
   juce::AudioDeviceManager devices;
   juce::AudioFormatManager formats;
   juce::AudioPluginFormatManager plugins;

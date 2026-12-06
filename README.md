@@ -1,6 +1,6 @@
-# StudioWav 0.9
+# StudioWav 0.10
 
-**Ahora también para Android:** APK sin conexión, interfaz táctil, proyectos compatibles y versiones AudioWorklet de Piano, Kick, Triple, FM y Pluck con los 40 presets originales. Incluye secuenciador, piano roll, mezclador, EQ, compresor, muestras y archivos MIDI. [Descarga Android](https://github.com/Lumarri/StudioWav/releases/tag/v0.9.0) · [Instalación, compilación y funciones disponibles](docs/ANDROID.md). Los VST3 externos, ASIO y grabación de entrada/MIDI en vivo siguen disponibles en Windows.
+**StudioWav para Android:** la interfaz del proyecto se adapta a pantalla horizontal y utiliza el motor de audio C++ con JUCE/Oboe. Incluye los cinco instrumentos propios y sus 40 presets, rack, piano roll, playlist, mezclador y exportacion WAV. [Descargas](https://github.com/Lumarri/StudioWav/releases) | [Funciones y compilacion](docs/ANDROID.md).
 
 DAW de escritorio para Windows con cinco instrumentos VST3 propios, biblioteca de plugins instalados, patrones con varios instrumentos, Playlist independiente y herramientas de edición musical. Conserva el motor C++ propio, ASIO/WASAPI, grabación, entrada MIDI y efectos VST3. REA se utilizó para investigar formatos y controles de FL Studio; la síntesis y el procesamiento son implementaciones propias.
 
@@ -12,7 +12,7 @@ También puedes **importar y exportar archivos MIDI**: selección de partes, not
 
 ## Abrir
 
-Descarga el portable para Windows x64 desde [GitHub Releases](https://github.com/Lumarri/StudioWav/releases). Incluye el motor y los cinco instrumentos VST3 propios; no requiere instalar Node.js, Python ni herramientas de compilación. El ejecutable no está firmado. Si compilas el proyecto, **Abrir StudioWav.cmd** inicia la distribución local 0.9.0, con la versión 0.8.0 como alternativa cuando aquella no está compilada.
+Descarga el portable para Windows x64 desde [GitHub Releases](https://github.com/Lumarri/StudioWav/releases). Incluye el motor y los cinco instrumentos VST3 propios; no requiere instalar Node.js, Python ni herramientas de compilación. El ejecutable no está firmado. **Abrir StudioWav.cmd** inicia la distribución local disponible más reciente.
 
 Pulsa **F8** y elige **Piano, Kick, Triple, FM o Pluck**, selecciona uno de sus ocho presets y añádelo al rack. Usa el botón de escucha del canal para probarlo. En **F10 → Efectos VST3 → Abrir** está el editor nativo; el panel también permite seleccionar presets, ajustar parámetros o cargar efectos instalados. F8 permite buscar otros instrumentos VST3 sin mover sus archivos. El ZIP independiente de instrumentos de Releases permite llevar los cinco VST3 a otros hosts compatibles.
 

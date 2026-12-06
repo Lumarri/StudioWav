@@ -1,6 +1,6 @@
 {
   "name": "studiowav",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "repository": {
@@ -33,8 +33,9 @@
     "native:build": "node scripts/build-native.mjs",
     "test:native": "node scripts/test-native.mjs",
     "dist": "npm run native:build && npm run build && electron-builder --win portable",
-    "android:build": "npm run build && node scripts/build-android.mjs",
-    "android:release": "npm run build && node scripts/build-android.mjs --release"
+    "android:build": "npm run build && python scripts/setup-juce.py && node scripts/build-android.mjs",
+    "android:release": "npm run build && python scripts/setup-juce.py && node scripts/build-android.mjs --release",
+    "android:setup": "python scripts/setup-juce.py"
   },
   "dependencies": {
     "lucide-react": "1.69.0",
@@ -56,7 +57,7 @@
     "appId": "dev.studiowav.app",
     "productName": "StudioWav",
     "directories": {
-      "output": "release/0.9.0"
+      "output": "release/0.10.0"
     },
     "files": [
       "dist/**/*",

@@ -16,7 +16,7 @@ test("Android exports stream exact bytes, wait for document write, propagate can
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
   } });
-  const { saveBlob } = await import("../src/platform.ts");
+  const { saveBlob, AndroidNativeFileBlob } = await import("../src/platform.ts");
   const data = Uint8Array.from({ length: 160000 }, (_, i) => (i * 37) & 255);
   let settled = false;
   const saving = saveBlob(new Blob([data]), "Test.wav").then(() => { settled = true; });
@@ -39,4 +39,12 @@ test("Android exports stream exact bytes, wait for document write, propagate can
   bridge.appendExport = () => false;
   await assert.rejects(saveBlob(new Blob([data]), "Failure.wav"), /preparar/);
   assert.equal(cancelled, 3);
+
+  let requested = "";
+  Object.assign(bridge, { exportNativeFile: (token: string) => { requested = token; return "native-export"; } });
+  const nativeSave = saveBlob(new AndroidNativeFileBlob("render-file", 123456), "Render.wav");
+  assert.equal(requested, "render-file");
+  events.dispatchEvent(new CustomEvent("studiowav:android-export", { detail: { token: "native-export", error: "" } }));
+  await nativeSave;
+  assert.equal(cancelled, 4);
 });

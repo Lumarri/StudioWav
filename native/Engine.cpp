@@ -1,4 +1,7 @@
 #include "Engine.h"
+#if JUCE_ANDROID
+#include "mobile/BundledProcessors.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -139,6 +142,7 @@ Engine::Engine() {
   formats.registerBasicFormats();
   juce::addDefaultFormatsToManager(plugins);
   midi.reset(sampleRate);
+  liveMidi.ensureSize(32768);
   musicalDelay.setSize(2, 192001);
   musicalDelay.clear();
   recordingThread.startThread();
@@ -492,8 +496,8 @@ void Engine::load(const var &v) {
       for (auto &[key, cached] : samples)
         if (key != id && usedSamples.count(key))
           decodedBytes += (int64_t)cached->data.getNumSamples() * 2 * 4;
-      require(decodedBytes <= 512ll * 1024 * 1024,
-              "Las muestras decodificadas del proyecto superan 512 MB.");
+      require(decodedBytes <= (mobileBuild ? 128ll : 512ll) * 1024 * 1024,
+              "Las muestras decodificadas superan el presupuesto de memoria.");
       auto data = std::make_shared<SampleData>();
       data->digest = digest;
       data->rate = reader->sampleRate;
@@ -517,7 +521,7 @@ void Engine::load(const var &v) {
       auto t = std::make_unique<Track>(item);
       t->buffer.setSize(2, maxBlock);
       t->source.setSize(2, maxBlock);
-      t->midi.ensureSize(262144);
+      t->midi.ensureSize(mobileBuild ? 32768 : 262144);
       t->pendingMidi.ensureSize(32768);
       t->currentGain = t->config.gain;
       t->currentPan = t->config.pan;
@@ -531,8 +535,13 @@ void Engine::load(const var &v) {
           require(xml && desc.loadFromXml(*xml),
                   "Descripción de plugin inválida.");
           String error;
-          auto instance =
-              plugins.createPluginInstance(desc, sampleRate, maxBlock, error);
+          std::unique_ptr<juce::AudioProcessor> instance;
+#if JUCE_ANDROID
+          instance = mobile::createProcessor(desc.fileOrIdentifier);
+          error = "Android admite los instrumentos propios de StudioWav; este plugin requiere Windows.";
+#else
+          instance = plugins.createPluginInstance(desc, sampleRate, maxBlock, error);
+#endif
           require(instance != nullptr, error.toRawUTF8());
           auto layout = instance->getBusesLayout();
           for (auto &bus : layout.inputBuses)
@@ -565,6 +574,9 @@ void Engine::load(const var &v) {
             juce::MemoryBlock state;
             require(state.fromBase64Encoding(stateText),
                     "Estado de plugin inválido.");
+#if JUCE_ANDROID
+            state = mobile::unwrapState(state);
+#endif
             instance->setStateInformation(state.getData(),
                                           (int)state.getSize());
           }
@@ -749,6 +761,7 @@ void Engine::schedule(int n) {
 }
 void Engine::process(float *const *output, int outputs, int n,
                      const float *const *input, int inputs) {
+  juce::ScopedNoDenormals noDenormals;
   if (n <= 0 || n > maxBlock)
     return;
   master.clear(0, n);
@@ -817,27 +830,29 @@ void Engine::process(float *const *output, int outputs, int n,
         p.instance->processBlock(block, t.midi);
     t.effects.process(t.buffer, n);
     t.ownDelay.process(t.buffer, n);
+    const bool automated = std::any_of(t.config.automation.begin(), t.config.automation.end(), [](const auto& lane) {return !lane.empty();});
+    const bool automatedCutoff = !t.config.automation[2].empty();
+    const auto filterAlpha = [&](float cutoff) {return 1 - (float)std::exp(-2 * pi * juce::jlimit(80.f, (float)(sampleRate * .45), cutoff) / sampleRate);};
+    const float constantAlpha = filterAlpha(t.config.cutoff);
+    const bool fixedPan = t.config.automation[1].empty() && t.currentPan == t.config.pan;
+    const float constantLeft = std::sqrt(juce::jmax(0.f, 1 - t.config.pan)), constantRight = std::sqrt(juce::jmax(0.f, 1 + t.config.pan));
     for (int i = 0; i < n; ++i) {
       double step =
-          (double)((frame + (playing ? i : 0)) % loopFrames) / samplesPerStep;
+          automated ? (double)((frame + (playing ? i : 0)) % loopFrames) / samplesPerStep : 0.;
       float gain = t.audible ? t.config.at(0, step, t.config.gain) : 0;
       float pan = t.config.at(1, step, t.config.pan),
             cutoff = t.config.at(2, step, t.config.cutoff);
       t.currentGain += (gain - t.currentGain) * smooth;
       t.currentPan += (pan - t.currentPan) * smooth;
-      float alpha =
-          1 -
-          (float)std::exp(
-              -2 * pi * juce::jlimit(80.f, (float)(sampleRate * .45), cutoff) /
-              sampleRate);
+      float alpha = automatedCutoff ? filterAlpha(cutoff) : constantAlpha;
       t.filterL += alpha * (t.buffer.getSample(0, i) - t.filterL);
       t.filterR += alpha * (t.buffer.getSample(1, i) - t.filterR);
       t.filterL2 += alpha * (t.filterL - t.filterL2);
       t.filterR2 += alpha * (t.filterR - t.filterR2);
       float left = t.filterL2 * t.currentGain *
-                   std::sqrt(juce::jmax(0.f, 1 - t.currentPan)),
+                   (fixedPan ? constantLeft : std::sqrt(juce::jmax(0.f, 1 - t.currentPan))),
             right = t.filterR2 * t.currentGain *
-                    std::sqrt(juce::jmax(0.f, 1 + t.currentPan));
+                    (fixedPan ? constantRight : std::sqrt(juce::jmax(0.f, 1 + t.currentPan)));
       t.buffer.setSample(0, i, left);
       t.buffer.setSample(1, i, right);
       float send = t.config.at(3, step, t.config.send);
@@ -1071,6 +1086,9 @@ var Engine::pluginStates() {
     for (auto &p : t->plugins) {
       juce::MemoryBlock bytes;
       p.instance->getStateInformation(bytes);
+#if JUCE_ANDROID
+      bytes = mobile::wrapState(bytes);
+#endif
       states.getDynamicObject()->setProperty(p.id, bytes.toBase64Encoding());
     }
   return states;
@@ -1209,6 +1227,12 @@ var Engine::command(const var &request) {
     openDevice();
     return status();
   }
+  if (name == "suspendDevice") {
+    devices.removeAudioCallback(this);
+    devices.closeAudioDevice();
+    deviceOpened = false;
+    return object({});
+  }
   if (name == "status")
     return status();
   if (name == "devices")
@@ -1238,6 +1262,23 @@ var Engine::command(const var &request) {
       frame = 0;
     return object({{"playing", false},
                    {"step", (double)frame / sampleRate * bpm / 60 * 4}});
+  }
+  if (name == "noteOn" || name == "noteOff") {
+    openDevice();
+    juce::SpinLock::ScopedLockType guard(lock);
+    int index = indexOf(text(v, "trackId"));
+    require(index >= 0, "Canal no encontrado.");
+    auto& t = *tracks[(size_t)index];
+    int note = juce::jlimit(0, 127, (int)v.getProperty("pitch", 60));
+    if (name == "noteOn") {
+      float velocity = juce::jlimit(.001f, 1.f, number(v, "velocity", .8f));
+      trigger(index, note, velocity, (int64_t)(sampleRate * 600));
+      t.pendingMidi.addEvent(juce::MidiMessage::noteOn(1, note, velocity), 0);
+    } else {
+      for (auto& voice : t.voices) if (voice.active && voice.pitch == note) voice.duration = juce::jmax(0., voice.position);
+      t.pendingMidi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+    }
+    return object({});
   }
   if (name == "preview") {
     openDevice();
@@ -1280,14 +1321,30 @@ var Engine::command(const var &request) {
     return scan(v);
   if (name == "states")
     return pluginStates();
-  if (name == "parameters" || name == "parameter") {
+  if (name == "parameters" || name == "parameter" || name == "program" || name == "programs") {
     int index = indexOf(text(v, "trackId"));
     require(index >= 0, "No se encontró el canal.");
     for (auto &p : tracks[(size_t)index]->plugins)
       if (p.id == text(v, "pluginId")) {
+        if (name == "program") {
+          p.instance->setCurrentProgram(juce::jlimit(0, p.instance->getNumPrograms() - 1, (int)v["index"]));
+          return object({});
+        }
+        if (name == "programs") {
+          var result = array();
+          for (int i = 0; i < p.instance->getNumPrograms(); ++i)
+            result.append(object({{"index", i}, {"name", p.instance->getProgramName(i)}, {"selected", i == p.instance->getCurrentProgram()}}));
+          return result;
+        }
         auto &parameters = p.instance->getParameters();
         if (name == "parameter") {
           int parameter = (int)v["index"];
+#if JUCE_ANDROID
+          if(parameter==parameters.size()&&p.instance->getNumPrograms()>1) {
+            p.instance->setCurrentProgram(juce::jlimit(0,p.instance->getNumPrograms()-1,(int)std::round(number(v,"value")*(p.instance->getNumPrograms()-1))));
+            return object({});
+          }
+#endif
           require(parameter >= 0 && parameter < parameters.size(),
                   "Parámetro fuera de rango.");
           auto *value = parameters[parameter];
@@ -1306,6 +1363,9 @@ var Engine::command(const var &request) {
                                 {"text", value->getCurrentValueAsText()},
                                 {"label", value->getLabel()}}));
         }
+#if JUCE_ANDROID
+        if(p.instance->getNumPrograms()>1)values.append(object({{"index",parameters.size()},{"name","Program"},{"value",(double)p.instance->getCurrentProgram()/(p.instance->getNumPrograms()-1)},{"text",p.instance->getProgramName(p.instance->getCurrentProgram())},{"label",""}}));
+#endif
         return values;
       }
     throw std::runtime_error("El plugin no está cargado.");

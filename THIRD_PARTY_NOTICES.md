@@ -1,6 +1,6 @@
 # Dependencias de StudioWav
 
-La edición Android utiliza AndroidX WebKit 1.14.0 y sus dependencias AndroidX bajo Apache-2.0, con el texto en [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt). Android System WebView y sus componentes son proporcionados y actualizados por Android; no se redistribuyen dentro de la APK. Los instrumentos móviles son un port del DSP propio de StudioWav bajo AGPL-3.0-only. Gradle Wrapper conserva sus avisos de licencia en sus archivos de arranque.
+La edicion Android 0.10 enlaza JUCE 8.0.12 bajo su opcion AGPLv3, junto con su copia de Oboe (Apache-2.0), HarfBuzz, SheenBidi y los decodificadores y fuentes enumerados en la licencia de JUCE. Los avisos se incluyen en assets/licenses/JUCE de la APK. El runtime estatico libc++ utiliza Apache-2.0 con excepcion LLVM. Gradle Wrapper conserva sus avisos en sus archivos de arranque. AndroidX WebKit utiliza la licencia Apache-2.0; la interfaz se presenta mediante el WebView del sistema.
 
 El código propio de StudioWav se publica bajo **AGPL-3.0-only**, con el texto completo en [LICENSE](LICENSE). Las dependencias mantienen sus propios derechos, licencias y avisos.
 

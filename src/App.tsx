@@ -1945,7 +1945,7 @@ function App() {
         </div>
         <div className="header-right">
           <span className="version-tag">
-            {android ? "ANDROID" : "DESKTOP"} <b>0.9</b>
+            {android ? "ANDROID" : "DESKTOP"} <b>0.10</b>
           </span>
           <button
             className="audio-settings-button"

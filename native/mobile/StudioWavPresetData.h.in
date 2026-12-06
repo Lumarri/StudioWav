@@ -1,0 +1,6 @@
+#pragma once
+namespace swpresets {
+inline constexpr char instruments_json[] = R"SWBANK(@BANK@)SWBANK";
+inline constexpr int instruments_jsonSize = sizeof(instruments_json) - 1;
+inline constexpr char descriptors[] = R"SWBANK(@DESCRIPTORS@)SWBANK";
+}

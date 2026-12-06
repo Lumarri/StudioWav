@@ -1,5 +1,6 @@
 import { AudioEngine as WebAudioEngine } from "./engine.ts";
 import { nativeProject } from "./native-project.ts";
+import { android, AndroidNativeFileBlob } from "../platform.ts";
 import type { Mode, Project, Track } from "../model.ts";
 export type NativeStatus = {
   ready: boolean;
@@ -188,10 +189,11 @@ export class AudioEngine extends WebAudioEngine {
   ): Promise<Blob> {
     if (!this.native) return super.export(project, mode, patternId);
     await this.update(project, mode, patternId);
-    const result = await this.request<{ audio: Uint8Array }>("render", {
+    const result = await this.request<{ audio: Uint8Array; fileToken: string; bytes: number }>("render", {
       sampleRate: 44100,
       bitDepth: 16,
     });
+    if (android) return new AndroidNativeFileBlob(result.fileToken, result.bytes);
     return new Blob([new Uint8Array(result.audio)], { type: "audio/wav" });
   }
   async capture(project: Project): Promise<Project> {

@@ -8,7 +8,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -22,12 +22,12 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '12266719'
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1'
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run android:build
       - uses: actions/upload-artifact@v4
         with:
           name: StudioWav-Android-debug
-          path: release/0.9.0/android/
+          path: release/0.10.0/android/
           retention-days: 14

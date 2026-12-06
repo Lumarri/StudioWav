@@ -7,6 +7,9 @@ type AndroidBridge = {
   appendExport(token: string, base64: string): boolean;
   finishExport(token: string): boolean;
   cancelExport(token: string): void;
+  nativeRequest?(id: string, command: string, args: string): void;
+  exportNativeFile?(token: string, name: string, type: string): string;
+  openRecordings?(): void;
 };
 declare global {
   interface Window {
@@ -25,6 +28,17 @@ export function writeAutosave(key: string, json: string) {
   } else localStorage.setItem(key, json);
 }
 
+export class AndroidNativeFileBlob extends Blob {
+  readonly fileToken: string;
+  readonly fileBytes: number;
+  constructor(fileToken: string, fileBytes: number) {
+    super([], { type: "audio/wav" });
+    this.fileToken = fileToken;
+    this.fileBytes = fileBytes;
+  }
+  override get size() { return this.fileBytes; }
+}
+
 /** Confirm saves only after the document provider writes; chunks bound bridge memory. */
 export async function saveBlob(blob: Blob, name: string) {
   if (!android) {
@@ -37,6 +51,27 @@ export async function saveBlob(blob: Blob, name: string) {
   }
   if (blob.size > 250_000_000) throw new Error("El archivo supera 250 MB.");
   const bridge = window.StudioWavAndroid!;
+  if (blob instanceof AndroidNativeFileBlob) {
+    if (!bridge.exportNativeFile) throw new Error("No se puede exportar el audio nativo.");
+    let token = "";
+    let listener: ((event: Event) => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        listener = (event: Event) => {
+          const detail = (event as CustomEvent<{ token: string; error: string }>).detail;
+          if (detail?.token !== token) return;
+          detail.error ? reject(new Error(detail.error)) : resolve();
+        };
+        window.addEventListener("studiowav:android-export", listener);
+        token = bridge.exportNativeFile!(blob.fileToken, name, blob.type);
+        if (!token) reject(new Error("No se pudo abrir el selector de archivos."));
+      });
+    } finally {
+      if (listener) window.removeEventListener("studiowav:android-export", listener);
+      if (token) bridge.cancelExport(token);
+    }
+    return;
+  }
   const token = bridge.beginExport(name, blob.type || "application/octet-stream");
   if (!token) throw new Error("Termina el guardado actual antes de exportar otro archivo.");
   let listener: ((event: Event) => void) | undefined;

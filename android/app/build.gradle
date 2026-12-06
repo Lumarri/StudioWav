@@ -3,13 +3,22 @@ plugins { id 'com.android.application' }
 android {
     namespace = 'dev.studiowav.android'
     compileSdk = 36
+    ndkVersion = '28.2.13676358'
     buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = 'dev.studiowav.android'
         minSdk = 26
         targetSdk = 36
-        versionCode = 900
-        versionName = '0.9.0'
+        versionCode = 1000
+        versionName = '0.10.0'
+        ndk { abiFilters.addAll((project.findProperty('studiowavAbis') ?: 'arm64-v8a,x86_64').split(',')) }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-26', '-DANDROID_WEAK_API_DEFS=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                cppFlags '-std=c++20 -fexceptions -frtti'
+                targets 'juce_jni'
+            }
+        }
         testInstrumentationRunner = 'android.test.InstrumentationTestRunner'
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -30,6 +39,11 @@ android {
         }
     }
     sourceSets.main.assets.srcDirs = ['build/generated/studiowav-assets']
+    sourceSets.main.java.srcDirs += [
+        '../../native/vendor/JUCE-8.0.12/modules/juce_core/native/javacore/init',
+        '../../native/vendor/JUCE-8.0.12/modules/juce_core/native/javacore/app'
+    ]
+    externalNativeBuild { cmake { path '../../native/mobile/CMakeLists.txt'; version '3.22.1' } }
 }
 
 dependencies { implementation 'androidx.webkit:webkit:1.14.0' }
@@ -40,7 +54,16 @@ tasks.register('syncStudioWav', Sync) {
     from('../../LICENSE') { into 'licenses' }
     from('../../THIRD_PARTY_NOTICES.md') { into 'licenses' }
     from('../../licenses/Apache-2.0.txt') { into 'licenses' }
+    from('../../native/vendor/JUCE-8.0.12') {
+        include 'LICENSE.md', 'modules/**/LICENSE*', 'modules/**/COPYING*', 'modules/**/COPYRIGHT*'
+        into 'licenses/JUCE'
+    }
+    def sdkRoot = System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+    if (sdkRoot) from("${sdkRoot}/ndk/28.2.13676358") {
+        include 'NOTICE', 'NOTICE.toolchain', 'sources/android/cpufeatures/NOTICE'
+        into 'licenses/Android-NDK'
+    }
     into(layout.buildDirectory.dir('generated/studiowav-assets'))
-    doFirst { if (!file('../../dist/index.html').exists()) throw new GradleException('Run npm run build before building Android.') }
+    doFirst { if (!file('../../dist/index.html').exists()) throw new GradleException('Run npm run build first.') }
 }
 tasks.named('preBuild').configure { dependsOn 'syncStudioWav' }

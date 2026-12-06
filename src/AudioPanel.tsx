@@ -701,7 +701,7 @@ export function AudioPanel({
                     <small>{slot.bypassed ? "Desactivado" : "Activo"}</small>
                   </div>
                   <button
-                    disabled={!engine.native || busy}
+                    disabled={!engine.native || busy || android}
                     onClick={() =>
                       void task(async () => {
                         await engine.request("editor", {
@@ -759,7 +759,7 @@ export function AudioPanel({
                   </button>
                 </div>
               ))}
-              <div className="audio-actions">
+              {!android && <div className="audio-actions">
                 <button
                   disabled={!engine.native || busy}
                   onClick={() =>
@@ -792,6 +792,7 @@ export function AudioPanel({
                   Elegir carpeta
                 </button>
               </div>
+              }
               {(track.plugins ?? []).length > 0 && engine.native && (
                 <label>
                   Parámetros del plugin

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Piano, AudioLines, Plus, Search } from "lucide-react";
 import type { AudioEngine, FoundPlugin } from "./audio/desktop-engine.ts";
+import { android } from "./platform.ts";
 
 type Props = {
   engine: AudioEngine;
@@ -56,7 +57,7 @@ export function InstrumentLibrary({ engine, onAdd, notify }: Props) {
   }
   return (
     <section className="instrument-library" aria-label="Biblioteca VST3">
-      <h3>Instrumentos VST3</h3>
+      <h3>{android ? "Instrumentos StudioWav" : "Instrumentos VST3"}</h3>
       <p>Piano, Kick, Triple, FM y Pluck · 40 presets originales incluidos.</p>
       <div className="library-search">
         <Search size={14} />
@@ -67,7 +68,7 @@ export function InstrumentLibrary({ engine, onAdd, notify }: Props) {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      <div className="library-actions">
+      {!android && <div className="library-actions">
         <button disabled={busy} onClick={() => void task(() => scan())}>
           Buscar VST3 instalados
         </button>
@@ -82,7 +83,7 @@ export function InstrumentLibrary({ engine, onAdd, notify }: Props) {
         >
           Elegir carpeta VST3
         </button>
-      </div>
+      </div>}
       <div
         className="instrument-options vst-instrument-options"
         aria-busy={busy}
@@ -142,8 +143,7 @@ export function InstrumentLibrary({ engine, onAdd, notify }: Props) {
       </div>
       {busy && <p role="status">Preparando instrumentos…</p>}
       <p className="library-note">
-        Los VST3 externos se usan desde su carpeta instalada. FL Keys y Fruit
-        Kick son plugins nativos de FL Studio y requieren su propio host.
+        {android ? "Android incluye los instrumentos propios de StudioWav." : "Los VST3 externos se usan desde su carpeta instalada. FL Keys y Fruit Kick requieren su propio host."}
       </p>
     </section>
   );

@@ -32,6 +32,11 @@ import org.json.JSONObject;
 
 /** Offline Android shell. Only packaged assets can reach the small file bridge. */
 public class MainActivity extends Activity {
+    private native void nativeAttach();
+    private static native void nativeRequest(String id, String command, String args);
+    private static native void nativeLifecycle(boolean active);
+    private static native String nativeResolveFile(String token);
+    private String[] permissionRequest;
     static final String ORIGIN = "https://appassets.androidplatform.net";
     static final int OPEN_FILE = 31, SAVE_FILE = 32;
     static final long MAX_FILE = 250_000_000;
@@ -45,6 +50,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        nativeAttach();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.rgb(38, 53, 62));
         getWindow().setNavigationBarColor(Color.rgb(38, 53, 62));
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -53,7 +60,8 @@ public class MainActivity extends Activity {
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setOnAudioFocusChangeListener(change -> {
-                if (change < 0) dispatch("studiowav:android-pause", "null");
+                if (change < 0) { nativeLifecycle(false); dispatch("studiowav:android-pause", "null"); }
+                else if (foreground) nativeLifecycle(true);
             }).build();
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(38, 53, 62));
@@ -115,6 +123,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(content);
+        immersive();
         webView.loadUrl(ORIGIN + "/assets/web/index.html");
         if (android.os.Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -123,17 +132,61 @@ public class MainActivity extends Activity {
 
     private void dispatch(String name, String detail) {
         runOnUiThread(() -> {
-            if (!isDestroyed()) webView.evaluateJavascript("window.dispatchEvent(new CustomEvent("
+            if (!isDestroyed() && webView != null) webView.evaluateJavascript("window.dispatchEvent(new CustomEvent("
                 + JSONObject.quote(name) + ",{detail:" + detail + "}))", null);
         });
+    }
+    /** Called from the C++ command worker; all WebView access stays on the UI thread. */
+    public void nativeEvent(String name, String json) { dispatch(name, json); }
+    private void immersive() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            var controller = getWindow().getDecorView().getWindowInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        } else getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused); if (focused) immersive();
+    }
+    private void audioRequest(String id, String command, String args) {
+        runOnUiThread(() -> {
+            try {
+                JSONObject data = new JSONObject(args);
+                boolean input = (command.equals("recordStart") && !data.optString("source").equals("master"))
+                    || (command.equals("configure") && !data.optString("input").isEmpty());
+                if (input && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    if (permissionRequest != null) throw new IllegalStateException("Responde al permiso de microfono pendiente.");
+                    permissionRequest = new String[]{id, command, args};
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 71);
+                } else MainActivity.nativeRequest(id, command, args);
+            } catch (Exception error) {
+                dispatch("studiowav:native-response", "{\"id\":" + JSONObject.quote(id) + ",\"error\":" + JSONObject.quote(error.getMessage()) + "}");
+            }
+        });
+    }
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != 71 || permissionRequest == null) return;
+        String[] pending = permissionRequest; permissionRequest = null;
+        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            MainActivity.nativeRequest(pending[0], pending[1], pending[2]);
+        else dispatch("studiowav:native-response", "{\"id\":" + JSONObject.quote(pending[0]) + ",\"error\":\"Permiso de microfono denegado.\"}");
     }
 
     @Override protected void onResume() {
         super.onResume(); foreground = true;
+        nativeLifecycle(true);
         if (webView != null) webView.onResume();
     }
     @Override protected void onPause() {
         foreground = false;
+        nativeLifecycle(false);
         if (webView != null) webView.evaluateJavascript(
             "window.dispatchEvent(new Event('studiowav:android-pause'))", ignored -> {
                 if (!foreground && !isDestroyed()) webView.onPause();
@@ -145,7 +198,7 @@ public class MainActivity extends Activity {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         bridge.cancelCurrent();
         io.shutdown();
-        if (webView != null) { webView.removeJavascriptInterface("StudioWavAndroid"); webView.destroy(); }
+        if (webView != null) { webView.removeJavascriptInterface("StudioWavAndroid"); webView.destroy(); webView = null; }
         super.onDestroy();
     }
     // Android 13+ uses the registered OnBackInvokedCallback above. This override
@@ -194,7 +247,41 @@ public class MainActivity extends Activity {
         private FileOutputStream stream;
         private long length;
         private boolean choosing;
+        private boolean ownsFile = true;
         @JavascriptInterface public String platform() { return "android"; }
+        @JavascriptInterface public void nativeRequest(String id, String command, String args) {
+            audioRequest(id, command, args);
+        }
+        @JavascriptInterface public void openRecordings() {
+            runOnUiThread(() -> {
+                File[] takes = new File(getFilesDir(), "recordings").listFiles((dir, name) -> name.endsWith(".wav"));
+                if (takes == null || takes.length == 0) {
+                    android.widget.Toast.makeText(MainActivity.this, "Todavia no hay grabaciones.", android.widget.Toast.LENGTH_SHORT).show(); return;
+                }
+                java.util.Arrays.sort(takes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                String[] names = java.util.Arrays.stream(takes).map(File::getName).toArray(String[]::new);
+                new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Guardar una grabacion")
+                    .setItems(names, (dialog, index) -> exportExisting(takes[index], takes[index].getName(), "audio/wav", false))
+                    .setNegativeButton("Cerrar", null).show();
+            });
+        }
+        @JavascriptInterface public synchronized String exportNativeFile(String token, String filename, String type) {
+            try {
+                File source = new File(MainActivity.nativeResolveFile(token));
+                String path = source.getCanonicalPath(), cache = getCacheDir().getCanonicalPath() + File.separator;
+                if (!path.startsWith(cache) || !source.isFile()) return "";
+                return exportExisting(source, filename, type, true);
+            } catch (Exception error) { return ""; }
+        }
+        private synchronized String exportExisting(File source, String filename, String type, boolean own) {
+            if (id != null) return "";
+            id = UUID.randomUUID().toString(); file = source; ownsFile = own; stream = null; choosing = true;
+            name = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+            mime = type; final String token = id;
+            Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+            runOnUiThread(() -> { try { startActivityForResult(save, SAVE_FILE); } catch (Exception error) { complete(token, "No se pudo abrir Archivos."); } });
+            return token;
+        }
         @JavascriptInterface public boolean requestAudioFocus() {
             return audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
@@ -219,6 +306,7 @@ public class MainActivity extends Activity {
             if (id != null) return "";
             try {
                 file = File.createTempFile("studiowav-export-", ".tmp", getCacheDir());
+                ownsFile = true;
                 stream = new FileOutputStream(file);
                 id = UUID.randomUUID().toString();
                 name = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
@@ -255,7 +343,7 @@ public class MainActivity extends Activity {
         private boolean matches(String token) { return id != null && id.equals(token); }
         synchronized void cancelCurrent() {
             try { if (stream != null) stream.close(); } catch (Exception ignored) { }
-            if (file != null) file.delete();
+            if (file != null && ownsFile) file.delete();
             file = null; stream = null; id = null; choosing = false;
         }
         synchronized void complete(String token, String error) {
